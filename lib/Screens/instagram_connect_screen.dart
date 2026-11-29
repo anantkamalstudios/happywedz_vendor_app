@@ -4,6 +4,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../api_services/instagram_api.dart';
+import 'instagram/instagram_dashboard.dart';
 import '../utils/common_app_bar.dart';
 import '../widgets/app_network_image.dart';
 import '../widgets/app_shimmer.dart';
@@ -17,6 +18,11 @@ import '../utils/plan_module_lock.dart';
 /// than in the dashboard. A phone has no popup to watch, so the same idea is
 /// done with the lifecycle: the login opens in the browser, and the connection
 /// is re-read when the vendor comes back to the app.
+///
+/// Once connected the screen becomes the website's Instagram dashboard
+/// ([InstagramDashboard]: Account | Posts | Reels | Stories); this state still
+/// owns the connection, the connect flow (also used for Reconnect) and
+/// disconnect.
 class InstagramConnectScreen extends ConsumerStatefulWidget {
   const InstagramConnectScreen({super.key});
 
@@ -60,7 +66,8 @@ class _InstagramConnectScreenState extends ConsumerState<InstagramConnectScreen>
     if (state == AppLifecycleState.resumed && _awaitingReturn) {
       _awaitingReturn = false;
       setState(() => connecting = false);
-      _fetchConnection();
+      // Coming back from a Reconnect keeps the dashboard on screen.
+      _fetchConnection(silent: _isConnected);
     }
   }
 
@@ -73,6 +80,7 @@ class _InstagramConnectScreenState extends ConsumerState<InstagramConnectScreen>
 
   Future<void> _load() async {
     final prefs = await SharedPreferences.getInstance();
+    if (!mounted) return;
     token = prefs.getString('token') ?? prefs.getString('authToken');
 
     if (token == null) {
@@ -86,8 +94,12 @@ class _InstagramConnectScreenState extends ConsumerState<InstagramConnectScreen>
     await _fetchConnection();
   }
 
-  Future<void> _fetchConnection() async {
+  /// [silent] re-reads without the loading skeleton and, as the website's
+  /// `loadConnection({silent: true})`, keeps the current state if the
+  /// request fails — so the dashboard is not swapped for the connect card.
+  Future<void> _fetchConnection({bool silent = false}) async {
     if (token == null) return;
+    if (silent) return _fetchConnectionSilently();
     if (mounted) setState(() => loading = true);
 
     final Map<String, dynamic>? result;
@@ -103,6 +115,33 @@ class _InstagramConnectScreenState extends ConsumerState<InstagramConnectScreen>
       connection = result;
       loading = false;
     });
+  }
+
+  Future<void> _fetchConnectionSilently() async {
+    final Map<String, dynamic>? result;
+    try {
+      result = await _api.fetchConnection(token: token!);
+    } on PlanModuleLockedException catch (e) {
+      if (mounted) _onLocked(e);
+      return;
+    } on InstagramApiException {
+      return;
+    }
+
+    if (!mounted) return;
+    setState(() => connection = result);
+  }
+
+  /// Connected, the error box is not on screen: say it in a snackbar too.
+  void _showConnectError(String message) {
+    setState(() {
+      connecting = false;
+      error = message;
+    });
+    if (_isConnected) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(message)));
+    }
   }
 
   Future<void> _connect() async {
@@ -123,10 +162,8 @@ class _InstagramConnectScreenState extends ConsumerState<InstagramConnectScreen>
 
     if (!mounted) return;
     if (url == null) {
-      setState(() {
-        connecting = false;
-        error = "Could not start the Instagram connection. Please try again.";
-      });
+      _showConnectError(
+          "Could not start the Instagram connection. Please try again.");
       return;
     }
 
@@ -139,10 +176,7 @@ class _InstagramConnectScreenState extends ConsumerState<InstagramConnectScreen>
 
     if (!mounted) return;
     if (!opened) {
-      setState(() {
-        connecting = false;
-        error = "Could not open Instagram. Please try again.";
-      });
+      _showConnectError("Could not open Instagram. Please try again.");
       return;
     }
 
@@ -357,6 +391,20 @@ class _InstagramConnectScreenState extends ConsumerState<InstagramConnectScreen>
 
   @override
   Widget build(BuildContext context) {
+    final current = connection;
+    if (!loading && current != null && token != null) {
+      return InstagramDashboard(
+        api: _api,
+        token: token!,
+        connection: current,
+        onRefreshConnection: () => _fetchConnection(silent: true),
+        onConnect: _connect,
+        connecting: connecting,
+        onDisconnect: _disconnect,
+        onLocked: _onLocked,
+      );
+    }
+
     return Scaffold(
       backgroundColor: const Color(0xFFF7F8FA),
       appBar: const CommonAppBar(title: "Instagram Connect"),

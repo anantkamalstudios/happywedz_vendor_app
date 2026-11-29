@@ -24,16 +24,12 @@ android {
         targetCompatibility = JavaVersion.VERSION_11
     }
 
-    kotlinOptions {
-        jvmTarget = JavaVersion.VERSION_11.toString()
-    }
-
     defaultConfig {
         applicationId = "com.happy.happy_weds_vendors"
         minSdk = flutter.minSdkVersion
         targetSdk = 36
-        versionCode = 17
-        versionName = "1.0.16"
+        versionCode = 18
+        versionName = "1.0.17"
 
         // Google Maps key comes from the gitignored key.properties rather than
         // living in AndroidManifest.xml, so it is not committed to the repo.
@@ -60,6 +56,14 @@ android {
             isShrinkResources = false
 
         }
+    }
+}
+
+// Kotlin 2.4 no longer accepts `android { kotlinOptions { } }`; this is the
+// replacement, as in Flutter's current app template.
+kotlin {
+    compilerOptions {
+        jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_11
     }
 }
 

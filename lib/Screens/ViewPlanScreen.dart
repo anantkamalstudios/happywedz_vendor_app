@@ -61,6 +61,10 @@ class _ViewPlansScreenState extends ConsumerState<ViewPlansScreen>
   bool _trialAvailable = false;
   Map<String, dynamic> _access = {};
 
+  /// `{inclusive, rate}` from the plans response — whether prices may be
+  /// labelled GST-inclusive, as on the website's plan cards.
+  Map<String, dynamic> _gst = {};
+
   String _cycle = 'monthly';
   bool _showCycleTabs = false;
 
@@ -132,6 +136,9 @@ class _ViewPlansScreenState extends ConsumerState<ViewPlansScreen>
         _access = Map<String, dynamic>.from(data['access'] ?? const {});
         _storefrontTabs = List<dynamic>.from(data['storefrontTabs'] ?? const []);
         _trialAvailable = data['trialAvailable'] == true;
+        _gst = data['gst'] is Map
+            ? Map<String, dynamic>.from(data['gst'])
+            : <String, dynamic>{};
         _showCycleTabs = hasMonthly && hasYearly;
         _cycle = hasMonthly ? 'monthly' : 'yearly';
         _loading = false;
@@ -505,6 +512,7 @@ class _ViewPlansScreenState extends ConsumerState<ViewPlansScreen>
                                               disabledReason: 'Complete your business verification first',
                                               statusLabel: _status,
                                               trialAvailable: _trialAvailable,
+                                              gst: _gst,
                                               formatPrice: _formatPrice,
                                               onKnowMore: () => _showPlanGuide(_visiblePlans[i]),
                                               onChoose: () => _startCheckout(_visiblePlans[i]),
@@ -558,9 +566,9 @@ class _ViewPlansScreenState extends ConsumerState<ViewPlansScreen>
   }
 }
 
-/// How many unlocked sections a plan card lists before collapsing the rest
-/// into a "+N more sections" line.
-const int _maxVisibleSections = 6;
+/// How many of a plan's own points a card lists before "+N more", as the
+/// website's `VISIBLE_POINTS`.
+const int _visiblePoints = 5;
 
 /// Snaps the plan carousel so a swipe always settles on a whole card instead
 /// of leaving one cut in half.
@@ -661,6 +669,7 @@ class _PlanCard extends StatelessWidget {
   final String disabledReason;
   final String statusLabel;
   final bool trialAvailable;
+  final Map<String, dynamic> gst;
   final String Function(dynamic) formatPrice;
   final VoidCallback onKnowMore;
   final VoidCallback onChoose;
@@ -676,6 +685,7 @@ class _PlanCard extends StatelessWidget {
     required this.disabledReason,
     required this.statusLabel,
     required this.trialAvailable,
+    required this.gst,
     required this.formatPrice,
     required this.onKnowMore,
     required this.onChoose,
@@ -685,9 +695,16 @@ class _PlanCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isPopular = plan['is_popular'] == true;
-    final allowedTabs = List<String>.from(plan['allowed_tabs'] ?? const []);
-    final unlockedLabels = allowedTabs.where((id) => id != 'business' && tabLabels[id] != null).map((id) => tabLabels[id]!).toList();
     final billingCycle = plan['billing_cycle'] ?? 'monthly';
+    final price = num.tryParse('${plan['price_inr'] ?? ''}') ?? 0;
+    // The price has always included GST, but it is only said once the server
+    // allows it (a GSTIN exists). A free plan has no tax to mention.
+    final showGst = gst['inclusive'] == true && price > 0;
+    final gstRate = num.tryParse('${gst['rate'] ?? ''}');
+    // A yearly price, shown per month so it compares honestly with monthly.
+    final perMonth = billingCycle == 'yearly' && price > 0
+        ? formatPrice((price / 12).round())
+        : null;
     final canTrial = !isCurrent && trialAvailable && plan['trial_enabled'] == true;
 
     return Container(
@@ -721,23 +738,29 @@ class _PlanCard extends StatelessWidget {
               Text('/ ${billingCycle == 'monthly' ? 'month' : 'year'}', style: AppTextStyles.bodySecondary),
             ],
           ),
-          if (plan['description'] != null) ...[
+          if (showGst)
+            Padding(
+              padding: const EdgeInsets.only(top: 2),
+              child: Text(
+                'Including ${gstRate != null ? '${gstRate % 1 == 0 ? gstRate.toInt() : gstRate}% ' : ''}GST',
+                style: AppTextStyles.caption.copyWith(fontWeight: FontWeight.w500),
+              ),
+            ),
+          if (perMonth != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Text('Works out to $perMonth a month', style: AppTextStyles.caption),
+            ),
+          if ('${plan['description'] ?? ''}'.trim().isNotEmpty) ...[
             const SizedBox(height: 8),
-            Text(plan['description'], style: AppTextStyles.bodySecondary),
+            Text('${plan['description']}', style: AppTextStyles.bodySecondary),
           ],
           const Divider(height: 24),
+          // The plan's own points, written by the admin — the website shows
+          // these in place of the storefront sections list.
+          _PlanPoints(points: plan['features']),
+          // The full list of storefront sections stays one tap away.
           if (sellableTabCount > 0) ...[
-            Text('What you can edit', style: AppTextStyles.captionMedium),
-            const SizedBox(height: 8),
-            if (unlockedLabels.length >= sellableTabCount)
-              _Bullet(text: 'Every storefront section — photos, videos, pricing, availability, promotions and more')
-            else ...[
-              // Capped so one plan with many sections cannot stretch every
-              // card in the row; the full list lives in the "Know more" sheet.
-              ...unlockedLabels.take(_maxVisibleSections).map((l) => _Bullet(text: l)),
-              if (unlockedLabels.length > _maxVisibleSections)
-                _Bullet(text: '+${unlockedLabels.length - _maxVisibleSections} more sections'),
-            ],
             TextButton(
               onPressed: onKnowMore,
               style: TextButton.styleFrom(padding: EdgeInsets.zero, alignment: Alignment.centerLeft),
@@ -786,6 +809,61 @@ class _PlanCard extends StatelessWidget {
                         child: Text(processing ? (statusLabel.isNotEmpty ? statusLabel : 'Please wait…') : 'Choose plan'),
                       ),
           ),
+        ],
+      ),
+    );
+  }
+}
+
+/// A plan's own points with ✓ marks, the first [_visiblePoints] shown and the
+/// rest behind "+N more" — the website's `PlanPoints`.
+class _PlanPoints extends StatefulWidget {
+  final dynamic points;
+  const _PlanPoints({required this.points});
+
+  @override
+  State<_PlanPoints> createState() => _PlanPointsState();
+}
+
+class _PlanPointsState extends State<_PlanPoints> {
+  bool _showAll = false;
+
+  /// Admins often type their own numbering or dashes ("1. ", "- "); the ✓
+  /// already marks each point, so the prefix is dropped (website `cleanPoint`).
+  static String _clean(dynamic text) => '${text ?? ''}'
+      .replaceFirst(RegExp(r'^\s*(?:\d+[.)]|[-–—•*])\s+'), '')
+      .trim();
+
+  @override
+  Widget build(BuildContext context) {
+    final raw = widget.points;
+    final points = (raw is List ? raw : const [])
+        .map(_clean)
+        .where((p) => p.isNotEmpty)
+        .toList();
+    if (points.isEmpty) return const SizedBox.shrink();
+
+    final shown = _showAll ? points : points.take(_visiblePoints).toList();
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 4),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          ...shown.map((p) => _Bullet(text: p)),
+          if (points.length > _visiblePoints)
+            InkWell(
+              onTap: () => setState(() => _showAll = !_showAll),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 4),
+                child: Text(
+                  _showAll ? 'Show less' : '+${points.length - _visiblePoints} more',
+                  style: AppTextStyles.captionMedium.copyWith(
+                    color: AppColors.primary,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+            ),
         ],
       ),
     );

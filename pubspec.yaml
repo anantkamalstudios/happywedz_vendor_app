@@ -2,7 +2,7 @@ name: happy_weds_vendors
 description: "A new Flutter project."
 publish_to: 'none'
 
-version: 1.0.16+17
+version: 1.0.17+18
 
 
 environment:
@@ -37,7 +37,9 @@ dependencies:
   chewie: ^1.7.1
   table_calendar: ^3.0.9
   dropdown_search: ^6.0.3
-  video_thumbnail: ^0.5.3
+  # video_thumbnail 0.5.6 (latest, unmaintained) uses jcenter(), which Gradle 9
+  # removed; get_thumbnail_video is the maintained fork with the same API.
+  get_thumbnail_video: ^0.7.3
   path_provider: ^2.0.15
   provider: ^6.0.5
   shimmer: ^3.0.0
@@ -59,6 +61,14 @@ dev_dependencies:
   flutter_test:
     sdk: flutter
   flutter_lints: ^5.0.0
+
+# Flutter 3.50 needs Android Gradle Plugin 9, and flutter_inappwebview_android
+# 1.1.3 (pulled in by html_editor_enhanced and youtube_player_flutter) does not
+# build on it: it uses getDefaultProguardFile('proguard-android.txt'), which
+# AGP 9 rejects. The 6.2.0 line fixes that. Remove this override once a stable
+# flutter_inappwebview >= 6.2.0 is published and those packages allow it.
+dependency_overrides:
+  flutter_inappwebview: 6.2.0-beta.3
 
 flutter:
   uses-material-design: true

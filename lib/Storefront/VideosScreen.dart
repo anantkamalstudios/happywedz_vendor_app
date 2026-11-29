@@ -3,7 +3,8 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:video_player/video_player.dart';
-import 'package:video_thumbnail/video_thumbnail.dart';
+import 'package:get_thumbnail_video/index.dart';
+import 'package:get_thumbnail_video/video_thumbnail.dart';
 import 'package:http/http.dart' as http;
 import 'package:url_launcher/url_launcher.dart';
 
@@ -135,7 +136,8 @@ class _VideoUploadPageState extends State<VideoUploadPage> {
           maxWidth: 200,
           quality: 75,
         );
-        return thumb;
+        // The fork returns an XFile rather than the path itself.
+        return thumb.path;
       } catch (e) {
         print("Thumbnail error: $e");
       }

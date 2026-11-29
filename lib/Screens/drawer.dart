@@ -21,6 +21,7 @@ import 'package:happy_weds_vendors/utils/api_config.dart';
 import '../theme/app_colors.dart';
 import '../providers/vendor_access_provider.dart';
 import '../widgets/plan_feature_guard.dart';
+import 'ViewPlanScreen.dart';
 import '../widgets/google_glyph.dart';
 import '../widgets/whatsapp_icon.dart';
 
@@ -246,6 +247,20 @@ Future<void> _loadVendorId() async {
                             module: VendorModules.crm,
                             child: CrmClientsScreen(),
                           ),
+                        ),
+                      );
+                    },
+                  ),
+                  ListTile(
+                    leading: _drawerIcon(Iconsax.crown_copy,
+                        AppColors.warning, AppColors.warningTint),
+                    title: const Text("Plans"),
+                    onTap: () {
+                      Navigator.pop(context);
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => const ViewPlansScreen(),
                         ),
                       );
                     },
